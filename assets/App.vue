@@ -136,6 +136,12 @@
       <span>加载中...</span>
     </div>
     <div
+      v-else-if="authRequired"
+      style="margin-top: 12px; text-align: center"
+    >
+      <span>需要用户名和密码才能查看文件列表；文件直链仍可免登录访问。</span>
+    </div>
+    <div
       v-else-if="!filteredFiles.length && !filteredFolders.length"
       style="margin-top: 12px; text-align: center"
     >
@@ -217,6 +223,7 @@ import UploadPopup from "./UploadPopup.vue";
 
 export default {
   data: () => ({
+    authRequired: false,
     cwd: new URL(window.location).searchParams.get("p") || "",
     files: [],
     folders: [],
@@ -286,10 +293,19 @@ export default {
     fetchFiles() {
       this.files = [];
       this.folders = [];
+      this.authRequired = false;
       this.loading = true;
       fetch(`/api/children/${this.cwd}`)
-        .then((res) => res.json())
+        .then((res) => {
+          if (res.status === 401) {
+            this.authRequired = true;
+            return null;
+          }
+          if (!res.ok) throw new Error(`加载文件列表失败: ${res.status}`);
+          return res.json();
+        })
         .then((files) => {
+          if (!files) return;
           this.files = files.value;
           if (this.order) {
             this.files.sort((a, b) => {
@@ -299,6 +315,9 @@ export default {
             });
           }
           this.folders = files.folders;
+        })
+        .catch((error) => console.error(error))
+        .finally(() => {
           this.loading = false;
         });
     },

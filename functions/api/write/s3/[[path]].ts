@@ -1,6 +1,9 @@
+import { get_admin_auth_status, unauthorized } from "@/utils/auth";
 import { S3Client } from "@/utils/s3";
 
 export async function onRequest(context) {
+  if (!get_admin_auth_status(context)) return unauthorized();
+
   const { request, env } = context;
 
   const client = new S3Client(env.AWS_ACCESS_KEY_ID, env.AWS_SECRET_ACCESS_KEY);

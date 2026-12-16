@@ -1,3 +1,4 @@
+import { get_admin_auth_status, unauthorized } from "@/utils/auth";
 import { S3Client } from "@/utils/s3";
 
 async function getCurrentBucket(context) {
@@ -40,6 +41,8 @@ async function getCurrentBucket(context) {
 }
 
 export async function onRequestGet(context) {
+  if (!get_admin_auth_status(context)) return unauthorized();
+
   try {
     const { request, env } = context;
 
