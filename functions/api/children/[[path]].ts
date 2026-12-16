@@ -1,10 +1,14 @@
+import { get_read_auth_status, unauthorized } from "@/utils/auth";
 import { notFound, parseBucketPath } from "@/utils/bucket";
 
 export async function onRequestGet(context) {
   try {
     const [bucket, path] = parseBucketPath(context);
+    if (!bucket) return notFound();
+    if (!get_read_auth_status(context)) return unauthorized();
+
     const prefix = path && `${path}/`;
-    if (!bucket || prefix.startsWith("_$flaredrive$/")) return notFound();
+    if (prefix.startsWith("_$flaredrive$/")) return notFound();
 
     const objList = await bucket.list({
       prefix,
@@ -23,7 +27,10 @@ export async function onRequestGet(context) {
       folders = folders.filter((folder) => folder !== "_$flaredrive$/");
 
     return new Response(JSON.stringify({ value: objKeys, folders }), {
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "private, no-store",
+      },
     });
   } catch (e) {
     return new Response(e.toString(), { status: 500 });
