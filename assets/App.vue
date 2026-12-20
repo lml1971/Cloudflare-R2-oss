@@ -139,7 +139,7 @@
       v-else-if="authRequired"
       style="margin-top: 12px; text-align: center"
     >
-      <span>需要用户名和密码才能查看文件列表；文件直链仍可免登录访问。</span>
+      <span>需要用户名和密码才能查看根目录；文件及文件夹直链仍可免登录访问。</span>
     </div>
     <div
       v-else-if="!filteredFiles.length && !filteredFolders.length"
@@ -206,6 +206,34 @@
         </li>
       </ul>
     </Dialog>
+    <Dialog
+      :model-value="uploadConflict !== null"
+      @update:model-value="onUploadConflictVisibility"
+    >
+      <div
+        v-if="uploadConflict"
+        class="upload-conflict-dialog"
+        @click.stop
+      >
+        <div class="contextmenu-filename">同名文件已存在</div>
+        <div class="upload-conflict-name" v-text="uploadConflict.name"></div>
+        <ul class="contextmenu-list">
+          <li>
+            <button @click="resolveUploadConflict('keep')">
+              保留两者（自动改名）
+            </button>
+          </li>
+          <li>
+            <button @click="resolveUploadConflict('overwrite')">
+              覆盖原文件
+            </button>
+          </li>
+          <li>
+            <button @click="resolveUploadConflict('cancel')">取消上传</button>
+          </li>
+        </ul>
+      </div>
+    </Dialog>
   </div>
 </template>
 
@@ -237,6 +265,8 @@ export default {
     showUploadPopup: false,
     uploadProgress: null,
     uploadQueue: [],
+    uploadInProgress: false,
+    uploadConflict: null,
   }),
 
   computed: {
@@ -387,41 +417,105 @@ export default {
       this.fetchFiles();
     },
 
+    splitFileName(fileName) {
+      const extensionIndex = fileName.lastIndexOf(".");
+      if (extensionIndex <= 0) {
+        return { baseName: fileName, extension: "" };
+      }
+      return {
+        baseName: fileName.slice(0, extensionIndex),
+        extension: fileName.slice(extensionIndex),
+      };
+    },
+
+    async fileExists(key) {
+      const encodedKey = key.split("/").map(encodeURIComponent).join("/");
+      const response = await fetch(`/raw/${encodedKey}`, {
+        method: "HEAD",
+        cache: "no-store",
+      });
+      if (response.status === 404) return false;
+      if (!response.ok) throw new Error(`检查文件失败: ${response.status}`);
+      return true;
+    },
+
+    askUploadConflict(name) {
+      return new Promise((resolve) => {
+        this.uploadConflict = { name, resolve };
+      });
+    },
+
+    onUploadConflictVisibility(visible) {
+      if (!visible) this.resolveUploadConflict("cancel");
+    },
+
+    resolveUploadConflict(action) {
+      if (!this.uploadConflict) return;
+      const { resolve } = this.uploadConflict;
+      this.uploadConflict = null;
+      resolve(action);
+    },
+
+    async resolveUploadName(basedir, originalName) {
+      if (!(await this.fileExists(`${basedir}${originalName}`))) {
+        return originalName;
+      }
+
+      const action = await this.askUploadConflict(originalName);
+      if (action === "cancel") return null;
+      if (action === "overwrite") return originalName;
+
+      const { baseName, extension } = this.splitFileName(originalName);
+      let index = 1;
+      let candidate;
+      do {
+        candidate = `${baseName} (${index})${extension}`;
+        index++;
+      } while (await this.fileExists(`${basedir}${candidate}`));
+      return candidate;
+    },
+
     async processUploadQueue() {
+      if (this.uploadInProgress) return;
       if (!this.uploadQueue.length) {
         this.fetchFiles();
         this.uploadProgress = null;
         return;
       }
 
+      this.uploadInProgress = true;
       /** @type File **/
-      const { basedir, file } = this.uploadQueue.pop(0);
-      let thumbnailDigest = null;
-
-      if (file.type.startsWith("image/") || file.type === "video/mp4") {
-        try {
-          const thumbnailBlob = await generateThumbnail(file);
-          const digestHex = await blobDigest(thumbnailBlob);
-
-          const thumbnailUploadUrl = `/api/write/items/_$flaredrive$/thumbnails/${digestHex}.png`;
-          try {
-            await axios.put(thumbnailUploadUrl, thumbnailBlob);
-            thumbnailDigest = digestHex;
-          } catch (error) {
-            fetch("/api/write/")
-              .then((value) => {
-                if (value.redirected) window.location.href = value.url;
-              })
-              .catch(() => {});
-            console.log(`Upload ${digestHex}.png failed`);
-          }
-        } catch (error) {
-          console.log(`Generate thumbnail failed`);
-        }
-      }
+      const { basedir, file } = this.uploadQueue.shift();
 
       try {
-        const uploadUrl = `/api/write/items/${basedir}${file.name}`;
+        const fileName = await this.resolveUploadName(basedir, file.name);
+        if (fileName === null) return;
+
+        let thumbnailDigest = null;
+        if (file.type.startsWith("image/") || file.type === "video/mp4") {
+          try {
+            const thumbnailBlob = await generateThumbnail(file);
+            const digestHex = await blobDigest(thumbnailBlob);
+
+            const thumbnailUploadUrl = `/api/write/items/_$flaredrive$/thumbnails/${digestHex}.png`;
+            try {
+              await axios.put(thumbnailUploadUrl, thumbnailBlob);
+              thumbnailDigest = digestHex;
+            } catch (error) {
+              fetch("/api/write/")
+                .then((value) => {
+                  if (value.redirected) window.location.href = value.url;
+                })
+                .catch(() => {});
+              console.log(`Upload ${digestHex}.png failed`);
+            }
+          } catch (error) {
+            console.log(`Generate thumbnail failed`);
+          }
+        }
+
+        this.uploadProgress = 0;
+        const uploadUrl = `/api/write/items/${basedir}${fileName}`;
         const headers = {};
         const onUploadProgress = (progressEvent) => {
           var percentCompleted =
@@ -430,7 +524,7 @@ export default {
         };
         if (thumbnailDigest) headers["fd-thumbnail"] = thumbnailDigest;
         if (file.size >= SIZE_LIMIT) {
-          await multipartUpload(`${basedir}${file.name}`, file, {
+          await multipartUpload(`${basedir}${fileName}`, file, {
             headers,
             onUploadProgress,
           });
@@ -444,8 +538,10 @@ export default {
           })
           .catch(() => {});
         console.log(`Upload ${file.name} failed`, error);
+      } finally {
+        this.uploadInProgress = false;
+        setTimeout(this.processUploadQueue);
       }
-      setTimeout(this.processUploadQueue);
     },
 
     async removeFile(key) {
@@ -455,9 +551,25 @@ export default {
     },
 
     async renameFile(key) {
-      const newName = window.prompt("重命名为:");
-      if (!newName) return;
-      await this.copyPaste(key, `${this.cwd}${newName}`);
+      const oldName = key.split("/").pop();
+      const { baseName, extension } = this.splitFileName(oldName);
+      const newBaseName = window.prompt(
+        "请输入新文件名（原扩展名会自动保留）:",
+        baseName
+      );
+      if (
+        newBaseName === null ||
+        !newBaseName.trim() ||
+        newBaseName === baseName
+      )
+        return;
+      if (/[\\/]/.test(newBaseName)) {
+        window.alert("文件名不能包含斜杠");
+        return;
+      }
+
+      const directory = key.slice(0, key.length - oldName.length);
+      await this.copyPaste(key, `${directory}${newBaseName}${extension}`);
       await axios.delete(`/api/write/items/${key}`);
       this.fetchFiles();
     },
@@ -689,5 +801,14 @@ export default {
   position: absolute;
   top: 100%;
   right: 0;
+}
+
+.upload-conflict-dialog {
+  max-width: calc(100vw - 32px);
+}
+
+.upload-conflict-name {
+  padding: 0 12px 12px;
+  overflow-wrap: anywhere;
 }
 </style>

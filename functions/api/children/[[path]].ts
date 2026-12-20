@@ -5,7 +5,7 @@ export async function onRequestGet(context) {
   try {
     const [bucket, path] = parseBucketPath(context);
     if (!bucket) return notFound();
-    if (!get_read_auth_status(context)) return unauthorized();
+    if (!path && !get_read_auth_status(context)) return unauthorized();
 
     const prefix = path && `${path}/`;
     if (prefix.startsWith("_$flaredrive$/")) return notFound();
