@@ -41,7 +41,7 @@ async function getCurrentBucket(context) {
 }
 
 export async function onRequestGet(context) {
-  if (!get_admin_auth_status(context)) return unauthorized();
+  if (!(await get_admin_auth_status(context))) return unauthorized();
 
   try {
     const { request, env } = context;

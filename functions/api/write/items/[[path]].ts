@@ -48,7 +48,7 @@ export async function onRequestPostCompleteMultipart(context) {
 }
 
 export async function onRequestPost(context) {
-  if (!get_auth_status(context)) return unauthorized();
+  if (!(await get_auth_status(context))) return unauthorized();
 
   const url = new URL(context.request.url);
   const searchParams = new URLSearchParams(url.search);
@@ -91,7 +91,7 @@ export async function onRequestPutMultipart(context) {
 }
 
 export async function onRequestPut(context) {
-  if (!get_auth_status(context)) return unauthorized();
+  if (!(await get_auth_status(context))) return unauthorized();
 
   const url = new URL(context.request.url);
 
@@ -132,7 +132,7 @@ export async function onRequestPut(context) {
 }
 
 export async function onRequestDelete(context) {
-  if (!get_auth_status(context)) return unauthorized();
+  if (!(await get_auth_status(context))) return unauthorized();
 
   const [bucket, path] = parseBucketPath(context);
   if (!bucket) return notFound();

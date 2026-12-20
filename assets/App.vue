@@ -40,7 +40,7 @@
         </button>
         <Menu
           v-model="showMenu"
-          :items="[{ text: '名称A-Z' }, { text: '大小↑' } ,{ text: '大小↓' }, { text: '粘贴' }]"
+          :items="menuItems"
           @click="onMenuClick"
         />
       </div>
@@ -234,6 +234,78 @@
         </ul>
       </div>
     </Dialog>
+    <Dialog v-model="showUsers" @update:model-value="onUsersVisibility">
+      <div class="users-dialog" @click.stop>
+        <div class="contextmenu-filename">账号管理</div>
+        <div class="users-body">
+          <ul v-if="users.length" class="contextmenu-list users-list">
+            <li v-for="user in users" :key="user.username" class="user-row">
+              <div class="user-info">
+                <span class="file-name" v-text="user.username"></span>
+                <span
+                  class="user-permissions"
+                  v-text="user.permissions || '未授权目录（只读）'"
+                ></span>
+              </div>
+              <button type="button" @click="editUser(user)">修改</button>
+              <button
+                type="button"
+                class="user-delete"
+                @click="deleteUser(user.username)"
+              >
+                删除
+              </button>
+            </li>
+          </ul>
+          <div v-else class="users-empty">暂无额外账号</div>
+          <div v-if="userError" class="users-error" v-text="userError"></div>
+          <form class="user-form" @submit.prevent="saveUser">
+            <div
+              class="user-form-title"
+              v-text="
+                userForm.originalUsername
+                  ? `修改账号：${userForm.originalUsername}`
+                  : '添加账号'
+              "
+            ></div>
+            <input
+              v-model.trim="userForm.username"
+              placeholder="用户名"
+              autocomplete="off"
+            />
+            <input
+              v-model="userForm.password"
+              type="password"
+              :placeholder="
+                userForm.originalUsername
+                  ? '新密码（留空表示不修改）'
+                  : '密码'
+              "
+              autocomplete="new-password"
+            />
+            <input
+              v-model.trim="userForm.permissions"
+              placeholder="可写目录，如 user1/ 或 *；留空为只读"
+              autocomplete="off"
+            />
+            <div class="user-form-actions">
+              <button type="submit" class="user-save">保存</button>
+              <button
+                v-if="userForm.originalUsername"
+                type="button"
+                @click="resetUserForm"
+              >
+                取消修改
+              </button>
+            </div>
+            <div v-if="userMessage" class="users-message" v-text="userMessage"></div>
+          </form>
+          <p class="users-hint">
+            环境变量中配置的账号仍可登录，需在 Cloudflare Pages 设置中修改。
+          </p>
+        </div>
+      </div>
+    </Dialog>
   </div>
 </template>
 
@@ -267,9 +339,32 @@ export default {
     uploadQueue: [],
     uploadInProgress: false,
     uploadConflict: null,
+    currentUser: null,
+    isAdmin: false,
+    showUsers: false,
+    users: [],
+    userForm: {
+      originalUsername: "",
+      username: "",
+      password: "",
+      permissions: "",
+    },
+    userError: "",
+    userMessage: "",
   }),
 
   computed: {
+    menuItems() {
+      const items = [
+        { text: "名称A-Z" },
+        { text: "大小↑" },
+        { text: "大小↓" },
+        { text: "粘贴" },
+      ];
+      if (this.isAdmin) items.push({ text: "账号管理" });
+      return items;
+    },
+
     filteredFiles() {
       let files = this.files;
       if (this.search) {
@@ -293,6 +388,117 @@ export default {
     copyLink(link) {
       const url = new URL(link, window.location.origin);
       navigator.clipboard.writeText(url.toString());
+    },
+
+    async loadCurrentUser() {
+      try {
+        const response = await fetch("/api/users?me");
+        if (!response.ok) return;
+        const data = await response.json();
+        this.currentUser = data.username;
+        this.isAdmin = Boolean(data.admin);
+      } catch (error) {
+        console.error(error);
+      }
+    },
+
+    openUsers() {
+      this.userError = "";
+      this.userMessage = "";
+      this.resetUserForm();
+      this.showUsers = true;
+      this.fetchUsers();
+    },
+
+    onUsersVisibility(visible) {
+      if (visible) return;
+      this.resetUserForm();
+      this.userError = "";
+      this.userMessage = "";
+    },
+
+    async fetchUsers() {
+      this.userError = "";
+      try {
+        const response = await fetch("/api/users");
+        if (response.status === 401) {
+          this.users = [];
+          this.userError = "仅管理员可以管理账号";
+          return;
+        }
+        if (!response.ok) throw new Error(`加载账号失败: ${response.status}`);
+        const data = await response.json();
+        this.users = data.users;
+      } catch (error) {
+        this.userError = error.message || String(error);
+      }
+    },
+
+    resetUserForm() {
+      this.userForm = {
+        originalUsername: "",
+        username: "",
+        password: "",
+        permissions: "",
+      };
+    },
+
+    editUser(user) {
+      this.userError = "";
+      this.userMessage = "";
+      this.userForm = {
+        originalUsername: user.username,
+        username: user.username,
+        password: "",
+        permissions: user.permissions,
+      };
+    },
+
+    async saveUser() {
+      this.userError = "";
+      this.userMessage = "";
+      try {
+        const response = await fetch("/api/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(this.userForm),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          this.userError =
+            typeof data === "string" ? data : `保存失败: ${response.status}`;
+          return;
+        }
+        this.resetUserForm();
+        this.userMessage = `已保存账号 ${data.username}`;
+        await this.fetchUsers();
+        await this.loadCurrentUser();
+      } catch (error) {
+        this.userError = error.message || String(error);
+      }
+    },
+
+    async deleteUser(username) {
+      if (!window.confirm(`确定删除账号 ${username} 吗？`)) return;
+      this.userError = "";
+      this.userMessage = "";
+      try {
+        const response = await fetch(
+          `/api/users?name=${encodeURIComponent(username)}`,
+          { method: "DELETE" }
+        );
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          this.userError =
+            typeof data === "string" ? data : `删除失败: ${response.status}`;
+          return;
+        }
+        if (this.userForm.originalUsername === username) this.resetUserForm();
+        this.userMessage = `已删除账号 ${username}`;
+        await this.fetchUsers();
+      } catch (error) {
+        this.userError = error.message || String(error);
+      }
     },
 
     async copyPaste(source, target) {
@@ -345,6 +551,7 @@ export default {
             });
           }
           this.folders = files.folders;
+          if (!this.currentUser) this.loadCurrentUser();
         })
         .catch((error) => console.error(error))
         .finally(() => {
@@ -385,6 +592,8 @@ export default {
           break;
         case "粘贴":
           return this.pasteFile();
+        case "账号管理":
+          return this.openUsers();
       }
       this.files.sort((a, b) => {
         if (this.order === "大小↑") {
@@ -754,6 +963,8 @@ export default {
   },
 
   created() {
+    this.loadCurrentUser();
+
     window.addEventListener("popstate", (ev) => {
       const searchParams = new URL(window.location).searchParams;
       if (searchParams.get("p") !== this.cwd)
@@ -810,5 +1021,109 @@ export default {
 .upload-conflict-name {
   padding: 0 12px 12px;
   overflow-wrap: anywhere;
+}
+
+.users-dialog {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.users-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.users-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid whitesmoke;
+}
+
+.user-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.user-permissions {
+  color: dimgray;
+  font-size: 0.8em;
+  overflow-wrap: anywhere;
+}
+
+.user-row > button {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background-color: whitesmoke;
+}
+
+.user-delete {
+  color: crimson;
+}
+
+.users-empty,
+.users-hint {
+  color: dimgray;
+}
+
+.users-hint {
+  font-size: 0.78em;
+  margin: 0;
+}
+
+.users-error {
+  color: crimson;
+}
+
+.users-message {
+  color: seagreen;
+}
+
+.user-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid whitesmoke;
+}
+
+.user-form-title {
+  font-weight: 600;
+}
+
+.user-form input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.user-form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.user-form-actions > button {
+  padding: 8px 14px;
+  border-radius: 6px;
+  background-color: whitesmoke;
+}
+
+.user-save {
+  background-color: rgb(243, 128, 32) !important;
+  color: white;
 }
 </style>

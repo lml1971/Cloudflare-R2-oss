@@ -45,6 +45,9 @@ async function serveFile(context) {
   const [bucket, path] = parseBucketPath(context);
   if (!bucket) return notFound();
 
+  const isThumbnail = path.startsWith("_$flaredrive$/thumbnails/");
+  if (path.startsWith("_$flaredrive$/") && !isThumbnail) return notFound();
+
   const range = context.request.headers.has("If-Range")
     ? undefined
     : parseRange(context.request.headers.get("Range"));
