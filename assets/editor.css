@@ -9,7 +9,12 @@ body {
     "Segoe UI", "Liberation Sans", sans-serif;
   display: flex;
   flex-direction: column;
-  background-color: #fafafa;
+  color: #222;
+  background-color: white;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .editor-bar {
@@ -23,6 +28,7 @@ body {
 }
 
 .editor-title {
+  max-width: 40vw;
   font-weight: 600;
   overflow: hidden;
   white-space: nowrap;
@@ -30,25 +36,52 @@ body {
 }
 
 .editor-status {
-  margin-left: auto;
+  flex: 1;
+  min-width: 0;
   color: dimgray;
   font-size: 13px;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.editor-close {
-  flex-shrink: 0;
+.editor-status.error {
+  color: crimson;
+}
+
+.editor-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.editor-actions button {
   padding: 8px 16px;
-  border: none;
+  border: 1px solid #ddd;
   border-radius: 6px;
-  background-color: rgb(243, 128, 32);
-  color: white;
+  background-color: white;
   font-size: 14px;
   cursor: pointer;
 }
 
-.editor-close:hover {
+.editor-actions button:hover {
+  background-color: whitesmoke;
+}
+
+.editor-actions .primary {
+  border-color: rgb(243, 128, 32);
+  background-color: rgb(243, 128, 32);
+  color: white;
+}
+
+.editor-actions .primary:hover {
+  background-color: rgb(243, 128, 32);
   opacity: 0.9;
+}
+
+.editor-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .editor-main {
@@ -57,17 +90,141 @@ body {
   min-height: 0;
 }
 
-#editor {
-  width: 100%;
-  height: 100%;
-}
-
-.editor-message {
+.text-editor,
+.preview,
+.sheet-editor,
+.message {
   position: absolute;
   inset: 0;
+}
+
+.text-editor textarea {
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  border: none;
+  outline: none;
+  resize: none;
+  tab-size: 2;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+    monospace;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #222;
+  background-color: white;
+}
+
+.preview {
+  background-color: white;
+}
+
+.preview iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+.sheet-editor {
   display: flex;
+  flex-direction: column;
+  background-color: white;
+}
+
+.sheet-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  background-color: #fafafa;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.sheet-tabs button {
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background-color: transparent;
+  color: #555;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sheet-tabs button.active {
+  border-color: #ddd;
+  background-color: white;
+  color: #000;
+  font-weight: 600;
+}
+
+.sheet-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+table.sheet {
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+table.sheet th,
+table.sheet td {
+  height: 28px;
+  min-width: 96px;
+  max-width: 320px;
+  padding: 4px 8px;
+  border: 1px solid #e5e5e5;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+table.sheet th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: whitesmoke;
+  color: #666;
+  font-weight: 500;
+  text-align: center;
+}
+
+table.sheet th.row-number,
+table.sheet td.row-number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 48px;
+  min-width: 48px;
+  background-color: whitesmoke;
+  color: #777;
+  text-align: right;
+  user-select: none;
+}
+
+table.sheet th.corner {
+  left: 0;
+  z-index: 3;
+}
+
+table.sheet td {
+  background-color: white;
+}
+
+table.sheet td:focus {
+  outline: 2px solid rgb(243, 128, 32);
+  outline-offset: -2px;
+  background-color: #fffdf9;
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 12px;
   padding: 24px;
   text-align: center;
   line-height: 1.6;
@@ -75,10 +232,6 @@ body {
   background-color: #fafafa;
 }
 
-.editor-message[hidden] {
-  display: none;
-}
-
-.editor-message a {
+.message a {
   color: rgb(243, 128, 32);
 }

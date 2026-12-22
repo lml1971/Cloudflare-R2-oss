@@ -11,7 +11,7 @@
 - 下载、复制直链、重命名、复制、移动和删除
 - 图片与 MP4 视频缩略图
 - 文件预览和下载支持 HTTP Range，便于媒体播放与断点读取
-- 通过 OnlyOffice 在线编辑 docx/xlsx/pptx 等常见办公文件，保存后自动回写 R2
+- 文本类文件（txt/md/csv/json/代码等）与 xlsx/xls 表格在线编辑，保存后自动回写 R2
 - 多账号登录，管理员可在网页中新增、修改和删除账号
 - 按目录前缀分配写入权限，也可设置匿名可写目录
 - 可选的多存储桶绑定；未单独匹配域名时使用默认 `BUCKET`
@@ -66,24 +66,17 @@ Production 和 Preview 的绑定需要分别配置。
 
 回到 Deployments，对最新部署执行 **Retry deployment**。部署完成后打开 Pages 域名，使用第 3 步设置的管理员账号登录。
 
-### 6. 配置 OnlyOffice 在线编辑（可选）
+### 6. 在线编辑说明（可选）
 
-在线编辑由独立的 OnlyOffice Document Server 提供，Cloudflare Pages 只负责生成编辑器配置，并在保存回调中把新文件写回 R2。
+在线编辑完全在浏览器中完成，不需要额外部署服务：
 
-1. 部署 OnlyOffice Document Server（Docker 等方式均可），并在其配置中启用 JWT，记下 JWT Secret。
-2. 在 Pages 项目的 **Settings → Variables and Secrets** 中添加变量：
+- 文本类文件：`txt`、`md`、`csv`、`json`、`xml`、`html`、`css`、`js`/`ts`、`yml`、`ini`、日志、常见代码文件等，直接在编辑器中修改并保存；Markdown 支持预览。
+- 表格文件：`xlsx`、`xls`、`xlsm` 以网格方式编辑，支持多工作表切换、单元格修改和保存。
+- 保存写回原文件，使用 `/api/write/items/*` 接口，因此需要登录并拥有该文件所在目录的写权限。
+- 表格编辑使用浏览器端 SheetJS，数据、公式和合并单元格会尽量保留，但部分样式/格式在另存时可能丢失；带宏的 `xlsm` 保存后宏会丢失。
+- `docx`、`pptx` 等二进制 Office 文件暂不支持在线编辑，仍只能下载后用本地软件编辑。
 
-| 变量名称 | 示例值 | 作用 |
-| --- | --- | --- |
-| `ONLYOFFICE_URL` | `https://doc.example.com` | 文档服务器地址（结尾不要带 `/`），前端从这里加载 `api.js` |
-| `ONLYOFFICE_JWT_SECRET` | 与 Document Server 的 JWT Secret 保持一致 | 签发和校验编辑器配置、保存回调令牌 |
-
-3. Document Server 必须能访问 Pages 站点：它会从 `/raw/<文件路径>` 拉取原文件，并向 `/api/onlyoffice/callback` 回传保存结果。
-4. 如果站点启用了 Cloudflare Access 等访问保护，需要放行 `/raw/*` 和 `/api/onlyoffice/callback`，否则文档服务器会被拦截。
-
-使用流程：在文件上右键选择“在线编辑”，浏览器打开 `/editor.html`，OnlyOffice 加载完成后即可编辑；保存时 OnlyOffice 把结果 POST 到 `/api/onlyoffice/callback`，Pages Function 校验签名令牌后下载新文件并覆盖 R2 中的原对象。
-
-编辑权限跟随目录写权限：有写权限时以编辑模式打开，只读账号以只读模式打开。保存令牌 24 小时有效，且只对签发时的文件路径生效。仅支持 OnlyOffice 能处理的格式（doc/docx/odt/rtf/txt、xls/xlsx/ods/csv、ppt/pptx/odp 等），其余文件仍只提供预览和下载。
+在线编辑入口在文件右侧三点菜单或右键菜单的“在线编辑”；保存成功后文件列表会自动刷新。
 
 ## 权限与隐私说明
 
@@ -101,8 +94,6 @@ Production 和 Preview 的绑定需要分别配置。
 | --- | --- |
 | `/api/children/*` | 列出目录内容 |
 | `/api/write/items/*` | 上传、分片上传、复制和删除 |
-| `/api/onlyoffice/config/*` | 生成 OnlyOffice 编辑器配置 |
-| `/api/onlyoffice/callback` | 接收 OnlyOffice 保存回调并写回 R2 |
 | `/api/users` | 查询当前账号及管理其他账号 |
 | `/raw/*` | 读取、预览和下载文件，支持 GET / HEAD 与 Range |
 
@@ -117,7 +108,7 @@ npm install
 npm run dev
 ```
 
-`npm run dev` 实际执行 `wrangler pages dev . --r2 BUCKET`。本地调试前还需在 Wrangler 支持的环境变量文件中配置登录账号；生产环境的 R2 数据不会因本地启动而自动完成权限初始化。如需在本地测试在线编辑，还要配置 `ONLYOFFICE_URL` 和 `ONLYOFFICE_JWT_SECRET`，并保证 OnlyOffice 能访问到本机页面的公网地址。
+`npm run dev` 实际执行 `wrangler pages dev . --r2 BUCKET`。本地调试前还需在 Wrangler 支持的环境变量文件中配置登录账号；生产环境的 R2 数据不会因本地启动而自动完成权限初始化。
 
 ## License
 

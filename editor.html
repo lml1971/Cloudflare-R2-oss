@@ -10,12 +10,25 @@
   <body>
     <header class="editor-bar">
       <div class="editor-title" id="editor-title">在线编辑</div>
-      <div class="editor-status" id="editor-status">正在加载...</div>
-      <button type="button" class="editor-close" id="editor-close">关闭</button>
+      <span class="editor-status" id="editor-status"></span>
+      <div class="editor-actions">
+        <button type="button" id="preview-button" hidden>预览</button>
+        <button type="button" class="primary" id="save-button">保存</button>
+        <button type="button" id="close-button">关闭</button>
+      </div>
     </header>
     <main class="editor-main">
-      <div id="editor"></div>
-      <div class="editor-message" id="editor-message" hidden></div>
+      <div class="text-editor" id="text-editor" hidden>
+        <textarea id="textarea" spellcheck="false" autocomplete="off"></textarea>
+      </div>
+      <div class="preview" id="preview" hidden>
+        <iframe id="preview-frame" sandbox title="预览"></iframe>
+      </div>
+      <div class="sheet-editor" id="sheet-editor" hidden>
+        <div class="sheet-tabs" id="sheet-tabs"></div>
+        <div class="sheet-scroll" id="sheet-scroll"></div>
+      </div>
+      <div class="message" id="message" hidden></div>
     </main>
     <script src="/assets/editor.js"></script>
   </body>

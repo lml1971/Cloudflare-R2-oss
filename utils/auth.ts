@@ -27,7 +27,7 @@ function getCredentials(context): { username: string; password: string } | null 
   };
 }
 
-export function hasAccess(permissions: string, path: string) {
+function hasAccess(permissions: string, path: string) {
   return permissions
     .split(",")
     .some(

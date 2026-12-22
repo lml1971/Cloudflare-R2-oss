@@ -326,31 +326,49 @@ import Menu from "./Menu.vue";
 import MimeIcon from "./MimeIcon.vue";
 import UploadPopup from "./UploadPopup.vue";
 
-const OFFICE_EXTENSIONS = [
-  "doc",
-  "docm",
-  "docx",
-  "dot",
-  "dotx",
-  "odt",
-  "ott",
-  "rtf",
+const ONLINE_EDIT_EXTENSIONS = [
   "txt",
+  "text",
+  "md",
+  "markdown",
   "csv",
-  "ods",
-  "ots",
+  "tsv",
+  "json",
+  "xml",
+  "html",
+  "htm",
+  "css",
+  "js",
+  "mjs",
+  "cjs",
+  "ts",
+  "jsx",
+  "tsx",
+  "vue",
+  "yml",
+  "yaml",
+  "ini",
+  "conf",
+  "log",
+  "sql",
+  "py",
+  "java",
+  "c",
+  "cpp",
+  "h",
+  "hpp",
+  "go",
+  "rs",
+  "php",
+  "rb",
+  "sh",
+  "bash",
+  "bat",
+  "cmd",
+  "ps1",
+  "xlsx",
   "xls",
   "xlsm",
-  "xlsx",
-  "xlt",
-  "xltx",
-  "odp",
-  "otp",
-  "pot",
-  "potx",
-  "ppt",
-  "pptm",
-  "pptx",
 ];
 
 export default {
@@ -653,7 +671,7 @@ export default {
       if (typeof key !== "string") return false;
       const extensionIndex = key.lastIndexOf(".");
       if (extensionIndex <= 0) return false;
-      return OFFICE_EXTENSIONS.includes(
+      return ONLINE_EDIT_EXTENSIONS.includes(
         key.slice(extensionIndex + 1).toLowerCase()
       );
     },
