@@ -174,6 +174,11 @@
         </li>
       </ul>
       <ul v-else class="contextmenu-list">
+        <li v-if="canEditOnline(focusedItem.key)">
+          <button @click="editOnline(focusedItem.key)">
+            <span>在线编辑</span>
+          </button>
+        </li>
         <li>
           <button @click="renameFile(focusedItem.key)">
             <span>重命名</span>
@@ -320,6 +325,33 @@ import Dialog from "./Dialog.vue";
 import Menu from "./Menu.vue";
 import MimeIcon from "./MimeIcon.vue";
 import UploadPopup from "./UploadPopup.vue";
+
+const OFFICE_EXTENSIONS = [
+  "doc",
+  "docm",
+  "docx",
+  "dot",
+  "dotx",
+  "odt",
+  "ott",
+  "rtf",
+  "txt",
+  "csv",
+  "ods",
+  "ots",
+  "xls",
+  "xlsm",
+  "xlsx",
+  "xlt",
+  "xltx",
+  "odp",
+  "otp",
+  "pot",
+  "potx",
+  "ppt",
+  "pptm",
+  "pptx",
+];
 
 export default {
   data: () => ({
@@ -615,6 +647,19 @@ export default {
 
     preview(filePath){
       window.open(filePath);
+    },
+
+    canEditOnline(key) {
+      if (typeof key !== "string") return false;
+      const extensionIndex = key.lastIndexOf(".");
+      if (extensionIndex <= 0) return false;
+      return OFFICE_EXTENSIONS.includes(
+        key.slice(extensionIndex + 1).toLowerCase()
+      );
+    },
+
+    editOnline(key) {
+      window.open(`/editor.html?p=${encodeURIComponent(key)}`, "_blank");
     },
 
     async pasteFile() {
@@ -970,6 +1015,17 @@ export default {
       if (searchParams.get("p") !== this.cwd)
         this.cwd = searchParams.get("p") || "";
     });
+
+    if ("BroadcastChannel" in window) {
+      this.savedChannel = new BroadcastChannel("flaredrive");
+      this.savedChannel.addEventListener("message", (event) => {
+        if (event.data?.type === "file-saved") this.fetchFiles();
+      });
+    }
+  },
+
+  beforeUnmount() {
+    this.savedChannel?.close();
   },
 
   components: {
