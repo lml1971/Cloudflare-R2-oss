@@ -88,6 +88,24 @@ Production 和 Preview 的绑定需要分别配置。
 
 因此，不要把当前版本直接用于敏感或私密文件。若需要私有下载、细粒度阅读权限或带有效期的分享链接，应先扩展服务端鉴权。
 
+### 选择性放行直链（链接保持不变）
+
+`/raw/*` 默认公开。若只想让特定调用方读取某些路径，可在 Pages 环境变量中配置，直链地址本身无需改动：
+
+| 变量名称 | 示例值 | 作用 |
+| --- | --- | --- |
+| `RAW_PROTECTED` | `数据库/,private/` | 需要限制的路径前缀或完整路径，多个用英文逗号分隔，`*` 表示全部；不配置则完全保持公开 |
+| `RAW_TOKEN` | 随机长字符串 | 请求头 `X-Raw-Token` 与之一致时放行，适合能自定义请求头的客户端 |
+| `RAW_ALLOW_UA` | `MyApp/1.0,okhttp` | User-Agent 包含任一关键字时放行，不区分大小写 |
+| `RAW_ALLOW_REFERER` | `wj.lmlcyp.ccwu.cc,https://example.com` | Referer 主机匹配（含子域），或以 `http(s)://` 开头的完整前缀匹配 |
+| `RAW_ALLOW_IPS` | `1.2.3.4,10.0.0.0/8` | 来源 IP 白名单，支持单个 IPv4 或 CIDR |
+
+规则按“令牌 → IP → UA → Referer → 登录账号”依次匹配，命中任意一条即放行；全部未命中返回 401，并带 `WWW-Authenticate`，浏览器可凭网页账号登录后继续访问。命中 `RAW_PROTECTED` 的响应不会被 CDN 缓存。
+
+例如只保护 `数据库/builtin.txt`，并只放行自家应用：设置 `RAW_PROTECTED=数据库/`、`RAW_ALLOW_UA=MyApp`，应用请求 `https://<域名>/raw/数据库/builtin.txt` 时带上对应 UA 即可，其他客户端和浏览器直链会被拒绝。
+
+注意：`RAW_ALLOW_UA`、`RAW_ALLOW_REFERER`、`RAW_ALLOW_IPS` 都可能被伪造或随网络变化，适合挡爬虫和热链，不等同于强鉴权；需要可靠校验时使用 `RAW_TOKEN` 请求头。
+
 ## 主要路由
 
 | 路由 | 用途 |
