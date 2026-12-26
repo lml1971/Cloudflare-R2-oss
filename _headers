@@ -1,0 +1,11 @@
+/
+  Cache-Control: no-store
+
+/index.html
+  Cache-Control: no-store
+
+/editor.html
+  Cache-Control: no-store
+
+/assets/*
+  Cache-Control: no-cache
