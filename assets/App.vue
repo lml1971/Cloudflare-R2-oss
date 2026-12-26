@@ -467,9 +467,9 @@ export default {
         { text: "大小↓" },
         { text: "粘贴" },
       ];
-      if (this.isAdmin) {
-        items.push({ text: "账号管理" }, { text: "直链IP黑名单" });
-      }
+      if (this.isAdmin) items.push({ text: "账号管理" });
+      // 直链IP黑名单入口始终可见，实际权限由服务端接口校验
+      items.push({ text: "直链IP黑名单" });
       return items;
     },
 
@@ -622,12 +622,23 @@ export default {
       }
     },
 
-    openRawIpBlacklist() {
+    async openRawIpBlacklist() {
       this.rawIpInput = "";
       this.rawIpError = "";
       this.rawIpMessage = "";
       this.showRawIpBlacklist = true;
-      this.fetchRawIpBlacklist();
+
+      if (!this.isAdmin) {
+        // 未识别登录身份时先触发浏览器登录框，避免误提示无权限
+        try {
+          const response = await fetch("/api/children/", { cache: "no-store" });
+          if (response.ok) await this.loadCurrentUser();
+        } catch (error) {
+          console.error(error);
+        }
+      }
+
+      await this.fetchRawIpBlacklist();
     },
 
     onRawIpBlacklistVisibility(visible) {
