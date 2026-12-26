@@ -118,11 +118,6 @@
               <div class="file-attr">
                 <span v-text="new Date(file.uploaded).toLocaleString()"></span>
                 <span v-text="formatSize(file.size)"></span>
-                <span
-                  v-if="rawAccess.enabled && isRawAllowed(file.key)"
-                  class="raw-allowed"
-                  >公开</span
-                >
               </div>
             </div>
             <div style="margin-right: 10px;margin-left: auto;"
@@ -144,7 +139,7 @@
       v-else-if="authRequired"
       style="margin-top: 12px; text-align: center"
     >
-      <span>需要用户名和密码才能查看根目录；直链是否免登录读取，以管理端的放行设置为准。</span>
+      <span>需要用户名和密码才能查看根目录；直链默认免登录读取，被加入 IP 黑名单的访客除外。</span>
     </div>
     <div
       v-else-if="!filteredFiles.length && !filteredFolders.length"
@@ -162,13 +157,6 @@
         <li>
           <button @click="copyLink(`/?p=${encodeURIComponent(focusedItem)}`)">
             <span>复制链接</span>
-          </button>
-        </li>
-        <li v-if="rawAccess.admin">
-          <button @click="toggleRawAccess(focusedItem)">
-            <span
-              v-text="isRawAllowed(focusedItem) ? '取消放行' : '选择放行'"
-            ></span>
           </button>
         </li>
         <li>
@@ -214,13 +202,6 @@
         <li>
           <button @click="copyLink(`/raw/${focusedItem.key}`)">
             <span>复制链接</span>
-          </button>
-        </li>
-        <li v-if="rawAccess.admin">
-          <button @click="toggleRawAccess(focusedItem.key)">
-            <span
-              v-text="isRawAllowed(focusedItem.key) ? '取消放行' : '选择放行'"
-            ></span>
           </button>
         </li>
         <li>
@@ -420,7 +401,12 @@ export default {
     },
     userError: "",
     userMessage: "",
-    rawAccess: { enabled: false, paths: [], admin: false },
+    showIpBlacklist: false,
+    ipBlacklist: [],
+    ipBlacklistInput: "",
+    ipBlacklistError: "",
+    ipBlacklistMessage: "",
+    ipClient: "",
   }),
 
   computed: {
@@ -431,9 +417,10 @@ export default {
         { text: "大小↓" },
         { text: "粘贴" },
       ];
-      if (this.isAdmin) items.push({ text: "账号管理" });
-      if (this.rawAccess.admin && this.rawAccess.enabled)
-        items.push({ text: "取消直链限制" });
+      if (this.isAdmin) {
+        items.push({ text: "账号管理" });
+        items.push({ text: "直链 IP 黑名单" });
+      }
       return items;
     },
 
@@ -462,73 +449,83 @@ export default {
       navigator.clipboard.writeText(url.toString());
     },
 
-    async loadRawAccess() {
+    openIpBlacklist() {
+      this.ipBlacklistError = "";
+      this.ipBlacklistMessage = "";
+      this.ipBlacklistInput = "";
+      this.showIpBlacklist = true;
+      this.fetchIpBlacklist();
+    },
+
+    onIpBlacklistVisibility(visible) {
+      if (visible) return;
+      this.ipBlacklistError = "";
+      this.ipBlacklistMessage = "";
+      this.ipBlacklistInput = "";
+    },
+
+    async fetchIpBlacklist() {
+      this.ipBlacklistError = "";
       try {
-        const response = await fetch("/api/raw-access");
-        if (!response.ok) return;
+        const response = await fetch("/api/ip-blacklist");
+        if (response.status === 401) {
+          this.ipBlacklist = [];
+          this.ipBlacklistError = "仅管理员可以管理直链 IP 黑名单";
+          return;
+        }
+        if (!response.ok) throw new Error(`加载黑名单失败: ${response.status}`);
         const data = await response.json();
-        this.rawAccess = {
-          enabled: Boolean(data.enabled),
-          paths: Array.isArray(data.paths) ? data.paths : [],
-          admin: Boolean(data.admin),
-        };
+        this.ipBlacklist = Array.isArray(data.ips) ? data.ips : [];
+        this.ipClient = data.ip || "";
       } catch (error) {
-        console.error(error);
+        this.ipBlacklistError = error.message || String(error);
       }
     },
 
-    isRawAllowed(path) {
-      return this.rawAccess.paths.some(
-        (entry) => entry === path || (entry.endsWith("/") && path.startsWith(entry))
-      );
-    },
-
-    async toggleRawAccess(path) {
-      if (!this.rawAccess.admin) return;
-      const allow = !this.isRawAllowed(path);
-
-      if (
-        allow &&
-        !this.rawAccess.enabled &&
-        !window.confirm(
-          `启用后，未放行的文件直链只有登录且具备对应目录权限的账号才能访问。\n\n确定放行「${path}」吗？`
-        )
-      )
-        return;
-
+    async addIpRule() {
+      const ip = this.ipBlacklistInput.trim();
+      if (!ip) return;
+      this.ipBlacklistError = "";
+      this.ipBlacklistMessage = "";
       try {
-        const response = await fetch("/api/raw-access", {
+        const response = await fetch("/api/ip-blacklist", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path, allow }),
+          body: JSON.stringify({ ip }),
         });
         if (!response.ok) {
-          alert((await response.text()) || `操作失败: ${response.status}`);
+          this.ipBlacklistError =
+            (await response.text()) || `添加失败: ${response.status}`;
           return;
         }
         const data = await response.json();
-        this.rawAccess.enabled = Boolean(data.enabled);
-        this.rawAccess.paths = Array.isArray(data.paths) ? data.paths : [];
-        this.showContextMenu = false;
+        this.ipBlacklist = Array.isArray(data.ips) ? data.ips : [];
+        this.ipClient = data.ip || this.ipClient;
+        this.ipBlacklistInput = "";
+        this.ipBlacklistMessage = `已加入黑名单：${ip}`;
       } catch (error) {
-        alert(error.message || String(error));
+        this.ipBlacklistError = error.message || String(error);
       }
     },
 
-    async disableRawAccess() {
-      if (!window.confirm("取消直链限制后，所有文件恢复为免登录读取，确定继续吗？"))
-        return;
-
+    async removeIpRule(ip) {
+      this.ipBlacklistError = "";
+      this.ipBlacklistMessage = "";
       try {
-        const response = await fetch("/api/raw-access", { method: "DELETE" });
+        const response = await fetch(
+          `/api/ip-blacklist?ip=${encodeURIComponent(ip)}`,
+          { method: "DELETE" }
+        );
         if (!response.ok) {
-          alert((await response.text()) || `操作失败: ${response.status}`);
+          this.ipBlacklistError =
+            (await response.text()) || `删除失败: ${response.status}`;
           return;
         }
-        this.rawAccess.enabled = false;
-        this.rawAccess.paths = [];
+        const data = await response.json();
+        this.ipBlacklist = Array.isArray(data.ips) ? data.ips : [];
+        this.ipBlacklistMessage = `已移出黑名单：${ip}`;
       } catch (error) {
-        alert(error.message || String(error));
+        this.ipBlacklistError = error.message || String(error);
       }
     },
 
@@ -736,8 +733,8 @@ export default {
           return this.pasteFile();
         case "账号管理":
           return this.openUsers();
-        case "取消直链限制":
-          return this.disableRawAccess();
+        case "直链 IP 黑名单":
+          return this.openIpBlacklist();
       }
       this.files.sort((a, b) => {
         if (this.order === "大小↑") {
@@ -1121,7 +1118,6 @@ export default {
 
   created() {
     this.loadCurrentUser();
-    this.loadRawAccess();
 
     window.addEventListener("popstate", (ev) => {
       const searchParams = new URL(window.location).searchParams;

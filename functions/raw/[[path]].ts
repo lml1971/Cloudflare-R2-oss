@@ -1,58 +1,22 @@
-import { get_account, hasAccess } from "@/utils/auth";
 import { notFound, parseBucketPath } from "@/utils/bucket";
-import { matchesRawPath, readRawAccess } from "@/utils/rawAccess";
-
-const ACCOUNT_CACHE_TTL = 60000;
-const accountCache = new Map<
-  string,
-  { account: { username: string; permissions: string }; expires: number }
->();
-
-/** 账号校验包含 PBKDF2，预览文件时会被连续调用，这里按凭据做短时缓存 */
-async function getCachedAccount(context) {
-  const authorization = context.request.headers.get("Authorization");
-  if (!authorization) return null;
-
-  const now = Date.now();
-  const cached = accountCache.get(authorization);
-  if (cached && cached.expires > now) return cached.account;
-
-  const account = await get_account(context);
-  if (account) {
-    accountCache.set(authorization, {
-      account,
-      expires: now + ACCOUNT_CACHE_TTL,
-    });
-  }
-  return account;
-}
+import { matchesIp, readIpBlacklist } from "@/utils/ipBlacklist";
 
 /**
- * 返回取值含义：
- * public  —— 匿名可读（未启用放行名单，或路径已在名单中）
- * account —— 需登录且账号对该路径有权限
- * denied  —— 拒绝
+ * 默认全部放行，只有命中管理端维护的 IP 黑名单才拒绝。
+ * 黑名单为空或读取失败时不影响正常访问。
  */
-async function resolveAccess(context, path: string, isThumbnail: boolean) {
-  if (isThumbnail) return "public";
+async function isBlocked(context) {
+  const ip = context.request.headers.get("CF-Connecting-IP") || "";
+  if (!ip) return false;
 
-  const config = await readRawAccess(context);
-  if (!config) return "public";
-  if (config.paths.some((entry) => matchesRawPath(path, entry)))
-    return "public";
-
-  const account = await getCachedAccount(context);
-  if (account && hasAccess(account.permissions, path)) return "account";
-  return "denied";
+  const rules = await readIpBlacklist(context);
+  return rules.some((rule) => matchesIp(rule, ip));
 }
 
-function accessDenied() {
-  return new Response("没有访问权限", {
-    status: 401,
-    headers: {
-      "WWW-Authenticate": 'Basic realm="FlareDrive", charset="UTF-8"',
-      "Cache-Control": "no-store",
-    },
+function blocked() {
+  return new Response("该 IP 已被限制访问", {
+    status: 403,
+    headers: { "Cache-Control": "no-store" },
   });
 }
 
@@ -104,8 +68,7 @@ async function serveFile(context) {
   const isThumbnail = path.startsWith("_$flaredrive$/thumbnails/");
   if (path.startsWith("_$flaredrive$/") && !isThumbnail) return notFound();
 
-  const access = await resolveAccess(context, path, isThumbnail);
-  if (access === "denied") return accessDenied();
+  if (await isBlocked(context)) return blocked();
 
   const range = context.request.headers.has("If-Range")
     ? undefined
@@ -153,10 +116,6 @@ async function serveFile(context) {
 
   if (path.startsWith("_$flaredrive$/thumbnails/")) {
     headers.set("Cache-Control", "max-age=31536000");
-  }
-
-  if (access === "account") {
-    headers.set("Cache-Control", "private, no-store");
   }
 
   if (!("body" in object)) {
