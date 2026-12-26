@@ -316,81 +316,105 @@
       @update:model-value="onRawIpBlacklistVisibility"
     >
       <div class="raw-ip-dialog" @click.stop>
-        <div class="contextmenu-filename">直链访问与IP黑名单</div>
-        <div class="users-body">
+        <div class="raw-ip-head">
+          <div class="raw-ip-title">直链访问与IP黑名单</div>
           <p class="users-hint">
             默认全部放行，仅黑名单中的 IP 访问 /raw/ 直链时会被拒绝。
           </p>
-          <div class="raw-ip-section-head">
-            <span class="user-form-title">最近访问</span>
-            <button type="button" @click="fetchRawIpAccess">刷新</button>
-          </div>
-          <ul
-            v-if="rawIpAccess.length"
-            class="contextmenu-list users-list"
-          >
-            <li
-              v-for="record in rawIpAccess"
-              :key="record.ip + '|' + record.path"
-              class="user-row"
-            >
-              <div class="user-info">
+        </div>
+        <div class="raw-ip-body">
+          <section class="raw-ip-section">
+            <div class="raw-ip-section-head">
+              <span class="raw-ip-section-title">
+                最近访问
                 <span
-                  class="file-name raw-ip-address"
-                  v-text="record.ip"
+                  class="raw-ip-count"
+                  v-text="rawIpAccess.length"
                 ></span>
-                <span
-                  class="user-permissions"
-                  v-text="record.path || '/'"
-                ></span>
-                <span
-                  class="user-permissions"
-                  v-text="`${formatAccessTime(record.lastSeen)} · ${record.count} 次`"
-                ></span>
-              </div>
-              <span
-                v-if="rawIpBlacklist.includes(record.ip)"
-                class="users-hint"
-                >已拉黑</span
-              >
-              <button
-                v-else
-                type="button"
-                class="user-delete"
-                @click="addRawIp(record.ip)"
-              >
-                拉黑
-              </button>
-            </li>
-          </ul>
-          <div v-else class="users-empty">
-            暂无访问记录，有人访问直链后会显示在这里
-          </div>
-          <div class="user-form-title">黑名单</div>
-          <ul
-            v-if="rawIpBlacklist.length"
-            class="contextmenu-list users-list"
-          >
-            <li v-for="ip in rawIpBlacklist" :key="ip" class="user-row">
-              <span class="file-name raw-ip-address" v-text="ip"></span>
+              </span>
               <button
                 type="button"
-                class="user-delete"
-                @click="deleteRawIp(ip)"
+                class="raw-ip-btn"
+                @click="fetchRawIpAccess"
               >
-                移出
+                刷新
               </button>
-            </li>
-          </ul>
-          <div v-else class="users-empty">黑名单为空，所有 IP 均可访问直链</div>
-          <div
-            v-if="rawIpError"
-            class="users-error"
-            v-text="rawIpError"
-          ></div>
-          <form class="user-form" @submit.prevent="addRawIp">
-            <div class="user-form-title">添加 IP</div>
-            <div class="raw-ip-form-row">
+            </div>
+            <ul v-if="rawIpAccess.length" class="raw-ip-record-list">
+              <li
+                v-for="record in rawIpAccess"
+                :key="record.ip + '|' + record.path"
+                class="raw-ip-record"
+              >
+                <div class="raw-ip-record-main">
+                  <div class="raw-ip-record-head">
+                    <span
+                      class="raw-ip-record-ip"
+                      v-text="record.ip"
+                    ></span>
+                    <span
+                      class="raw-ip-record-meta"
+                      v-text="`${formatAccessTime(record.lastSeen)} · ${record.count} 次`"
+                    ></span>
+                  </div>
+                  <span
+                    class="raw-ip-record-path"
+                    :title="record.path || '/'"
+                    v-text="record.path || '/'"
+                  ></span>
+                </div>
+                <span
+                  v-if="rawIpBlacklist.includes(record.ip)"
+                  class="raw-ip-tag"
+                  >已拉黑</span
+                >
+                <button
+                  v-else
+                  type="button"
+                  class="raw-ip-btn raw-ip-btn-danger"
+                  @click="addRawIp(record.ip)"
+                >
+                  拉黑
+                </button>
+              </li>
+            </ul>
+            <div v-else class="users-empty">
+              暂无访问记录，有人访问直链后会显示在这里
+            </div>
+          </section>
+
+          <section class="raw-ip-section">
+            <div class="raw-ip-section-head">
+              <span class="raw-ip-section-title">
+                黑名单
+                <span
+                  class="raw-ip-count"
+                  v-text="rawIpBlacklist.length"
+                ></span>
+              </span>
+            </div>
+            <ul v-if="rawIpBlacklist.length" class="raw-ip-record-list">
+              <li v-for="ip in rawIpBlacklist" :key="ip" class="raw-ip-record">
+                <div class="raw-ip-record-main">
+                  <span class="raw-ip-record-ip" v-text="ip"></span>
+                </div>
+                <button
+                  type="button"
+                  class="raw-ip-btn"
+                  @click="deleteRawIp(ip)"
+                >
+                  移出
+                </button>
+              </li>
+            </ul>
+            <div v-else class="users-empty">黑名单为空，所有 IP 均可访问直链</div>
+          </section>
+
+          <section class="raw-ip-section">
+            <div class="raw-ip-section-head">
+              <span class="raw-ip-section-title">添加 IP</span>
+            </div>
+            <form class="raw-ip-form-row" @submit.prevent="addRawIp">
               <input
                 v-model.trim="rawIpInput"
                 placeholder="单个 IPv4 或 IPv6 地址"
@@ -398,8 +422,14 @@
                 required
               />
               <button type="submit" class="user-save">添加</button>
-            </div>
-          </form>
+            </form>
+          </section>
+
+          <div
+            v-if="rawIpError"
+            class="users-error"
+            v-text="rawIpError"
+          ></div>
           <div
             v-if="rawIpMessage"
             class="users-message"
@@ -735,7 +765,11 @@ export default {
 
     formatAccessTime(timestamp) {
       if (!timestamp) return "";
-      return new Date(timestamp).toLocaleString();
+      const date = new Date(timestamp);
+      const pad = (value) => String(value).padStart(2, "0");
+      return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+        date.getHours()
+      )}:${pad(date.getMinutes())}`;
     },
 
     async addRawIp(ipArg) {
@@ -1336,8 +1370,7 @@ export default {
   overflow-wrap: anywhere;
 }
 
-.users-dialog,
-.raw-ip-dialog {
+.users-dialog {
   width: min(440px, calc(100vw - 32px));
 }
 
@@ -1441,24 +1474,148 @@ export default {
   color: white;
 }
 
-.raw-ip-address {
-  flex: 1;
-  font-family: monospace;
+.raw-ip-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, calc(100vw - 32px));
+  max-height: 78vh;
+}
+
+.raw-ip-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid whitesmoke;
+}
+
+.raw-ip-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.raw-ip-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0 14px 14px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.raw-ip-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid whitesmoke;
+}
+
+.raw-ip-section:last-of-type {
+  border-bottom: none;
 }
 
 .raw-ip-section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 8px;
-  border-top: 1px solid whitesmoke;
+  gap: 8px;
 }
 
-.raw-ip-section-head > button {
-  padding: 4px 10px;
+.raw-ip-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 0.9em;
+}
+
+.raw-ip-count {
+  padding: 1px 7px;
+  border-radius: 9px;
+  background-color: whitesmoke;
+  color: dimgray;
+  font-size: 0.75em;
+  font-weight: 400;
+}
+
+.raw-ip-record-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.raw-ip-record {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+}
+
+.raw-ip-record + .raw-ip-record {
+  border-top: 1px solid #f6f6f6;
+}
+
+.raw-ip-record-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.raw-ip-record-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.raw-ip-record-ip {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.raw-ip-record-meta {
+  flex-shrink: 0;
+  color: dimgray;
+  font-size: 0.74em;
+  white-space: nowrap;
+}
+
+.raw-ip-record-path {
+  color: #555;
+  font-size: 0.78em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.raw-ip-tag {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background-color: whitesmoke;
+  color: dimgray;
+  font-size: 0.74em;
+  white-space: nowrap;
+}
+
+.raw-ip-btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
   border-radius: 6px;
   background-color: whitesmoke;
-  font-size: 0.85em;
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+.raw-ip-btn-danger {
+  color: crimson;
 }
 
 .raw-ip-form-row {
@@ -1469,11 +1626,15 @@ export default {
 .raw-ip-form-row > input {
   flex: 1;
   min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 13px;
 }
 
 .raw-ip-form-row > button {
   flex-shrink: 0;
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-radius: 6px;
 }
 </style>
