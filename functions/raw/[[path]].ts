@@ -1,4 +1,53 @@
+import { get_account, hasAccess } from "@/utils/auth";
 import { notFound, parseBucketPath } from "@/utils/bucket";
+
+const TOKEN_HEADER = "X-Raw-Token";
+
+function parsePrefixes(value: unknown): string[] {
+  if (typeof value !== "string") return [];
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function matchesPrefix(prefix: string, path: string) {
+  if (prefix === "*") return true;
+  if (path === prefix) return true;
+  return path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
+}
+
+/**
+ * 只对 RAW_PROTECTED 中列出的路径生效：
+ * 1. 请求携带与 RAW_TOKEN 一致的令牌（?token= 或 X-Raw-Token 头）；
+ * 2. 或已登录，且账号对该路径有权限。
+ * 未配置 RAW_PROTECTED 时保持原有的公开读取行为。
+ */
+async function checkAccess(context, path: string) {
+  const prefixes = parsePrefixes(context.env["RAW_PROTECTED"]);
+  if (!prefixes.some((prefix) => matchesPrefix(prefix, path))) return true;
+
+  const expectedToken = context.env["RAW_TOKEN"];
+  if (typeof expectedToken === "string" && expectedToken) {
+    const token =
+      new URL(context.request.url).searchParams.get("token") ||
+      context.request.headers.get(TOKEN_HEADER);
+    if (token === expectedToken) return true;
+  }
+
+  const account = await get_account(context);
+  return account !== null && hasAccess(account.permissions, path);
+}
+
+function forbidden() {
+  return new Response("没有访问权限", {
+    status: 401,
+    headers: {
+      "WWW-Authenticate": 'Basic realm="FlareDrive", charset="UTF-8"',
+      "Cache-Control": "no-store",
+    },
+  });
+}
 
 const MEDIA_CONTENT_TYPES: Record<string, string> = {
   aac: "audio/aac",
