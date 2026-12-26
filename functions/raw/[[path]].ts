@@ -1,132 +1,49 @@
 import { get_account, hasAccess } from "@/utils/auth";
 import { notFound, parseBucketPath } from "@/utils/bucket";
+import { matchesRawPath, readRawAccess } from "@/utils/rawAccess";
 
-const TOKEN_HEADER = "X-Raw-Token";
+const ACCOUNT_CACHE_TTL = 60000;
+const accountCache = new Map<
+  string,
+  { account: { username: string; permissions: string }; expires: number }
+>();
 
-function readList(value: unknown): string[] {
-  if (typeof value !== "string") return [];
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
+/** 账号校验包含 PBKDF2，预览文件时会被连续调用，这里按凭据做短时缓存 */
+async function getCachedAccount(context) {
+  const authorization = context.request.headers.get("Authorization");
+  if (!authorization) return null;
 
-function matchesPrefix(prefix: string, path: string) {
-  if (prefix === "*") return true;
-  if (path === prefix) return true;
-  return path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
-}
+  const now = Date.now();
+  const cached = accountCache.get(authorization);
+  if (cached && cached.expires > now) return cached.account;
 
-/** 路径是否落在 RAW_PROTECTED 的管辖范围内；配置为空时全部视为公开 */
-function isProtectedPath(env, path: string) {
-  return readList(env["RAW_PROTECTED"]).some((prefix) =>
-    matchesPrefix(prefix, path)
-  );
-}
-
-function ipToNumber(ip: string) {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-
-  let value = 0;
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const byte = Number(part);
-    if (byte > 255) return null;
-    value = value * 256 + byte;
+  const account = await get_account(context);
+  if (account) {
+    accountCache.set(authorization, {
+      account,
+      expires: now + ACCOUNT_CACHE_TTL,
+    });
   }
-  return value;
-}
-
-function matchesIp(rule: string, ip: string) {
-  if (rule === ip) return true;
-
-  const [network, bitsText] = rule.split("/");
-  if (!bitsText) return false;
-
-  const bits = Number(bitsText);
-  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return false;
-
-  const networkValue = ipToNumber(network);
-  const ipValue = ipToNumber(ip);
-  if (networkValue === null || ipValue === null) return false;
-
-  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
-  return (networkValue & mask) === (ipValue & mask);
-}
-
-function matchesUserAgent(rules: string[], userAgent: string) {
-  const ua = userAgent.toLowerCase();
-  return rules.some((rule) => ua.includes(rule.toLowerCase()));
-}
-
-function matchesReferer(rules: string[], referer: string) {
-  if (!referer) return false;
-
-  let hostname = "";
-  try {
-    hostname = new URL(referer).hostname.toLowerCase();
-  } catch {
-    return false;
-  }
-
-  return rules.some((rule) => {
-    const normalized = rule.toLowerCase();
-    if (/^https?:\/\//.test(normalized)) {
-      return referer.toLowerCase().startsWith(normalized);
-    }
-    return hostname === normalized || hostname.endsWith(`.${normalized}`);
-  });
+  return account;
 }
 
 /**
- * 链接保持不变的前提下按请求特征选择性放行，仅对 RAW_PROTECTED 中的路径生效：
- * 1. X-Raw-Token 请求头与 RAW_TOKEN 一致；
- * 2. 来源 IP 命中 RAW_ALLOW_IPS（支持单个 IP 或 CIDR）；
- * 3. User-Agent 包含 RAW_ALLOW_UA 中任一关键字；
- * 4. Referer 主机命中 RAW_ALLOW_REFERER 中任一条目；
- * 5. 已登录且账号对该路径有权限（网页端）。
- * 未配置 RAW_PROTECTED 时保持原有的公开读取行为。
+ * 返回取值含义：
+ * public  —— 匿名可读（未启用放行名单，或路径已在名单中）
+ * account —— 需登录且账号对该路径有权限
+ * denied  —— 拒绝
  */
-async function isAllowed(context, path: string) {
-  const env = context.env;
-  const request = context.request;
+async function resolveAccess(context, path: string, isThumbnail: boolean) {
+  if (isThumbnail) return "public";
 
-  if (!isProtectedPath(env, path)) return true;
+  const config = await readRawAccess(context);
+  if (!config) return "public";
+  if (config.paths.some((entry) => matchesRawPath(path, entry)))
+    return "public";
 
-  const expectedToken = env["RAW_TOKEN"];
-  if (typeof expectedToken === "string" && expectedToken) {
-    if (request.headers.get(TOKEN_HEADER) === expectedToken) return true;
-  }
-
-  const ip = request.headers.get("CF-Connecting-IP") || "";
-  if (
-    ip &&
-    readList(env["RAW_ALLOW_IPS"]).some((rule) => matchesIp(rule, ip))
-  ) {
-    return true;
-  }
-
-  if (
-    matchesUserAgent(
-      readList(env["RAW_ALLOW_UA"]),
-      request.headers.get("User-Agent") || ""
-    )
-  ) {
-    return true;
-  }
-
-  if (
-    matchesReferer(
-      readList(env["RAW_ALLOW_REFERER"]),
-      request.headers.get("Referer") || ""
-    )
-  ) {
-    return true;
-  }
-
-  const account = await get_account(context);
-  return account !== null && hasAccess(account.permissions, path);
+  const account = await getCachedAccount(context);
+  if (account && hasAccess(account.permissions, path)) return "account";
+  return "denied";
 }
 
 function accessDenied() {
@@ -187,7 +104,8 @@ async function serveFile(context) {
   const isThumbnail = path.startsWith("_$flaredrive$/thumbnails/");
   if (path.startsWith("_$flaredrive$/") && !isThumbnail) return notFound();
 
-  if (!(await isAllowed(context, path))) return accessDenied();
+  const access = await resolveAccess(context, path, isThumbnail);
+  if (access === "denied") return accessDenied();
 
   const range = context.request.headers.has("If-Range")
     ? undefined
@@ -237,7 +155,7 @@ async function serveFile(context) {
     headers.set("Cache-Control", "max-age=31536000");
   }
 
-  if (isProtectedPath(context.env, path)) {
+  if (access === "account") {
     headers.set("Cache-Control", "private, no-store");
   }
 

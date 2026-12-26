@@ -118,6 +118,11 @@
               <div class="file-attr">
                 <span v-text="new Date(file.uploaded).toLocaleString()"></span>
                 <span v-text="formatSize(file.size)"></span>
+                <span
+                  v-if="rawAccess.enabled && isRawAllowed(file.key)"
+                  class="raw-allowed"
+                  >公开</span
+                >
               </div>
             </div>
             <div style="margin-right: 10px;margin-left: auto;"
@@ -139,7 +144,7 @@
       v-else-if="authRequired"
       style="margin-top: 12px; text-align: center"
     >
-      <span>需要用户名和密码才能查看根目录；文件及文件夹直链仍可免登录访问。</span>
+      <span>需要用户名和密码才能查看根目录；直链是否免登录读取，以管理端的放行设置为准。</span>
     </div>
     <div
       v-else-if="!filteredFiles.length && !filteredFolders.length"
@@ -157,6 +162,13 @@
         <li>
           <button @click="copyLink(`/?p=${encodeURIComponent(focusedItem)}`)">
             <span>复制链接</span>
+          </button>
+        </li>
+        <li v-if="rawAccess.admin">
+          <button @click="toggleRawAccess(focusedItem)">
+            <span
+              v-text="isRawAllowed(focusedItem) ? '取消放行' : '选择放行'"
+            ></span>
           </button>
         </li>
         <li>
@@ -202,6 +214,13 @@
         <li>
           <button @click="copyLink(`/raw/${focusedItem.key}`)">
             <span>复制链接</span>
+          </button>
+        </li>
+        <li v-if="rawAccess.admin">
+          <button @click="toggleRawAccess(focusedItem.key)">
+            <span
+              v-text="isRawAllowed(focusedItem.key) ? '取消放行' : '选择放行'"
+            ></span>
           </button>
         </li>
         <li>
@@ -401,6 +420,7 @@ export default {
     },
     userError: "",
     userMessage: "",
+    rawAccess: { enabled: false, paths: [], admin: false },
   }),
 
   computed: {
@@ -412,6 +432,8 @@ export default {
         { text: "粘贴" },
       ];
       if (this.isAdmin) items.push({ text: "账号管理" });
+      if (this.rawAccess.admin && this.rawAccess.enabled)
+        items.push({ text: "取消直链限制" });
       return items;
     },
 
@@ -438,6 +460,76 @@ export default {
     copyLink(link) {
       const url = new URL(link, window.location.origin);
       navigator.clipboard.writeText(url.toString());
+    },
+
+    async loadRawAccess() {
+      try {
+        const response = await fetch("/api/raw-access");
+        if (!response.ok) return;
+        const data = await response.json();
+        this.rawAccess = {
+          enabled: Boolean(data.enabled),
+          paths: Array.isArray(data.paths) ? data.paths : [],
+          admin: Boolean(data.admin),
+        };
+      } catch (error) {
+        console.error(error);
+      }
+    },
+
+    isRawAllowed(path) {
+      return this.rawAccess.paths.some(
+        (entry) => entry === path || (entry.endsWith("/") && path.startsWith(entry))
+      );
+    },
+
+    async toggleRawAccess(path) {
+      if (!this.rawAccess.admin) return;
+      const allow = !this.isRawAllowed(path);
+
+      if (
+        allow &&
+        !this.rawAccess.enabled &&
+        !window.confirm(
+          `启用后，未放行的文件直链只有登录且具备对应目录权限的账号才能访问。\n\n确定放行「${path}」吗？`
+        )
+      )
+        return;
+
+      try {
+        const response = await fetch("/api/raw-access", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path, allow }),
+        });
+        if (!response.ok) {
+          alert((await response.text()) || `操作失败: ${response.status}`);
+          return;
+        }
+        const data = await response.json();
+        this.rawAccess.enabled = Boolean(data.enabled);
+        this.rawAccess.paths = Array.isArray(data.paths) ? data.paths : [];
+        this.showContextMenu = false;
+      } catch (error) {
+        alert(error.message || String(error));
+      }
+    },
+
+    async disableRawAccess() {
+      if (!window.confirm("取消直链限制后，所有文件恢复为免登录读取，确定继续吗？"))
+        return;
+
+      try {
+        const response = await fetch("/api/raw-access", { method: "DELETE" });
+        if (!response.ok) {
+          alert((await response.text()) || `操作失败: ${response.status}`);
+          return;
+        }
+        this.rawAccess.enabled = false;
+        this.rawAccess.paths = [];
+      } catch (error) {
+        alert(error.message || String(error));
+      }
     },
 
     async loadCurrentUser() {
@@ -644,6 +736,8 @@ export default {
           return this.pasteFile();
         case "账号管理":
           return this.openUsers();
+        case "取消直链限制":
+          return this.disableRawAccess();
       }
       this.files.sort((a, b) => {
         if (this.order === "大小↑") {
@@ -1027,6 +1121,7 @@ export default {
 
   created() {
     this.loadCurrentUser();
+    this.loadRawAccess();
 
     window.addEventListener("popstate", (ev) => {
       const searchParams = new URL(window.location).searchParams;
