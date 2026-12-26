@@ -1,4 +1,5 @@
 import { notFound, parseBucketPath } from "@/utils/bucket";
+import { isRawIpBlocked } from "@/utils/raw-ip-blacklist";
 
 const MEDIA_CONTENT_TYPES: Record<string, string> = {
   aac: "audio/aac",
@@ -42,6 +43,13 @@ function parseRange(value: string | null) {
 }
 
 async function serveFile(context) {
+  if (await isRawIpBlocked(context)) {
+    return new Response("Forbidden", {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
   const [bucket, path] = parseBucketPath(context);
   if (!bucket) return notFound();
 

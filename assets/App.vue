@@ -311,6 +311,57 @@
         </div>
       </div>
     </Dialog>
+    <Dialog
+      v-model="showRawIpBlacklist"
+      @update:model-value="onRawIpBlacklistVisibility"
+    >
+      <div class="raw-ip-dialog" @click.stop>
+        <div class="contextmenu-filename">直链IP黑名单</div>
+        <div class="users-body">
+          <p class="users-hint">
+            默认全部放行，仅黑名单中的 IP 访问 /raw/ 直链时会被拒绝。
+          </p>
+          <ul
+            v-if="rawIpBlacklist.length"
+            class="contextmenu-list users-list"
+          >
+            <li v-for="ip in rawIpBlacklist" :key="ip" class="user-row">
+              <span class="file-name raw-ip-address" v-text="ip"></span>
+              <button
+                type="button"
+                class="user-delete"
+                @click="deleteRawIp(ip)"
+              >
+                移出
+              </button>
+            </li>
+          </ul>
+          <div v-else class="users-empty">黑名单为空，所有 IP 均可访问直链</div>
+          <div
+            v-if="rawIpError"
+            class="users-error"
+            v-text="rawIpError"
+          ></div>
+          <form class="user-form" @submit.prevent="addRawIp">
+            <div class="user-form-title">添加 IP</div>
+            <div class="raw-ip-form-row">
+              <input
+                v-model.trim="rawIpInput"
+                placeholder="单个 IPv4 或 IPv6 地址"
+                autocomplete="off"
+                required
+              />
+              <button type="submit" class="user-save">添加</button>
+            </div>
+          </form>
+          <div
+            v-if="rawIpMessage"
+            class="users-message"
+            v-text="rawIpMessage"
+          ></div>
+        </div>
+      </div>
+    </Dialog>
   </div>
 </template>
 
@@ -401,6 +452,11 @@ export default {
     },
     userError: "",
     userMessage: "",
+    showRawIpBlacklist: false,
+    rawIpBlacklist: [],
+    rawIpInput: "",
+    rawIpError: "",
+    rawIpMessage: "",
   }),
 
   computed: {
@@ -411,7 +467,9 @@ export default {
         { text: "大小↓" },
         { text: "粘贴" },
       ];
-      if (this.isAdmin) items.push({ text: "账号管理" });
+      if (this.isAdmin) {
+        items.push({ text: "账号管理" }, { text: "直链IP黑名单" });
+      }
       return items;
     },
 
@@ -551,6 +609,92 @@ export default {
       }
     },
 
+    openRawIpBlacklist() {
+      this.rawIpInput = "";
+      this.rawIpError = "";
+      this.rawIpMessage = "";
+      this.showRawIpBlacklist = true;
+      this.fetchRawIpBlacklist();
+    },
+
+    onRawIpBlacklistVisibility(visible) {
+      if (visible) return;
+      this.rawIpInput = "";
+      this.rawIpError = "";
+      this.rawIpMessage = "";
+    },
+
+    async fetchRawIpBlacklist() {
+      this.rawIpError = "";
+      try {
+        const response = await fetch("/api/raw-ip-blacklist");
+        if (response.status === 401) {
+          this.rawIpBlacklist = [];
+          this.rawIpError = "仅管理员可以维护直链IP黑名单";
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(
+            (await response.text()) || `加载黑名单失败: ${response.status}`
+          );
+        }
+        const data = await response.json();
+        this.rawIpBlacklist = data.ips;
+      } catch (error) {
+        this.rawIpError = error.message || String(error);
+      }
+    },
+
+    async addRawIp() {
+      this.rawIpError = "";
+      this.rawIpMessage = "";
+      const ip = this.rawIpInput.trim();
+      if (!ip) {
+        this.rawIpError = "请输入 IP 地址";
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/raw-ip-blacklist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ip }),
+        });
+        if (!response.ok) {
+          this.rawIpError =
+            (await response.text()) || `添加失败: ${response.status}`;
+          return;
+        }
+        const data = await response.json();
+        this.rawIpBlacklist = data.ips;
+        this.rawIpInput = "";
+        this.rawIpMessage = `已拉黑 ${data.ip}`;
+      } catch (error) {
+        this.rawIpError = error.message || String(error);
+      }
+    },
+
+    async deleteRawIp(ip) {
+      this.rawIpError = "";
+      this.rawIpMessage = "";
+      try {
+        const response = await fetch(
+          `/api/raw-ip-blacklist?ip=${encodeURIComponent(ip)}`,
+          { method: "DELETE" }
+        );
+        if (!response.ok) {
+          this.rawIpError =
+            (await response.text()) || `移出失败: ${response.status}`;
+          return;
+        }
+        const data = await response.json();
+        this.rawIpBlacklist = data.ips;
+        this.rawIpMessage = `已将 ${ip} 移出黑名单`;
+      } catch (error) {
+        this.rawIpError = error.message || String(error);
+      }
+    },
+
     async copyPaste(source, target) {
       const uploadUrl = `/api/write/items/${target}`;
       await axios.put(uploadUrl, "", {
@@ -644,6 +788,8 @@ export default {
           return this.pasteFile();
         case "账号管理":
           return this.openUsers();
+        case "直链IP黑名单":
+          return this.openRawIpBlacklist();
       }
       this.files.sort((a, b) => {
         if (this.order === "大小↑") {
@@ -1097,7 +1243,8 @@ export default {
   overflow-wrap: anywhere;
 }
 
-.users-dialog {
+.users-dialog,
+.raw-ip-dialog {
   width: min(440px, calc(100vw - 32px));
 }
 
@@ -1199,5 +1346,26 @@ export default {
 .user-save {
   background-color: rgb(243, 128, 32) !important;
   color: white;
+}
+
+.raw-ip-address {
+  flex: 1;
+  font-family: monospace;
+}
+
+.raw-ip-form-row {
+  display: flex;
+  gap: 8px;
+}
+
+.raw-ip-form-row > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.raw-ip-form-row > button {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border-radius: 6px;
 }
 </style>
