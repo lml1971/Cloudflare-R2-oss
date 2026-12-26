@@ -316,11 +316,57 @@
       @update:model-value="onRawIpBlacklistVisibility"
     >
       <div class="raw-ip-dialog" @click.stop>
-        <div class="contextmenu-filename">直链IP黑名单</div>
+        <div class="contextmenu-filename">直链访问与IP黑名单</div>
         <div class="users-body">
           <p class="users-hint">
             默认全部放行，仅黑名单中的 IP 访问 /raw/ 直链时会被拒绝。
           </p>
+          <div class="raw-ip-section-head">
+            <span class="user-form-title">最近访问</span>
+            <button type="button" @click="fetchRawIpAccess">刷新</button>
+          </div>
+          <ul
+            v-if="rawIpAccess.length"
+            class="contextmenu-list users-list"
+          >
+            <li
+              v-for="record in rawIpAccess"
+              :key="record.ip + '|' + record.path"
+              class="user-row"
+            >
+              <div class="user-info">
+                <span
+                  class="file-name raw-ip-address"
+                  v-text="record.ip"
+                ></span>
+                <span
+                  class="user-permissions"
+                  v-text="record.path || '/'"
+                ></span>
+                <span
+                  class="user-permissions"
+                  v-text="`${formatAccessTime(record.lastSeen)} · ${record.count} 次`"
+                ></span>
+              </div>
+              <span
+                v-if="rawIpBlacklist.includes(record.ip)"
+                class="users-hint"
+                >已拉黑</span
+              >
+              <button
+                v-else
+                type="button"
+                class="user-delete"
+                @click="addRawIp(record.ip)"
+              >
+                拉黑
+              </button>
+            </li>
+          </ul>
+          <div v-else class="users-empty">
+            暂无访问记录，有人访问直链后会显示在这里
+          </div>
+          <div class="user-form-title">黑名单</div>
           <ul
             v-if="rawIpBlacklist.length"
             class="contextmenu-list users-list"
@@ -454,6 +500,7 @@ export default {
     userMessage: "",
     showRawIpBlacklist: false,
     rawIpBlacklist: [],
+    rawIpAccess: [],
     rawIpInput: "",
     rawIpError: "",
     rawIpMessage: "",
@@ -639,6 +686,7 @@ export default {
       }
 
       await this.fetchRawIpBlacklist();
+      await this.fetchRawIpAccess();
     },
 
     onRawIpBlacklistVisibility(visible) {
@@ -669,10 +717,31 @@ export default {
       }
     },
 
-    async addRawIp() {
+    async fetchRawIpAccess() {
+      try {
+        const response = await fetch("/api/raw-ip-access", {
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          this.rawIpAccess = [];
+          return;
+        }
+        const data = await response.json();
+        this.rawIpAccess = data.records;
+      } catch (error) {
+        console.error(error);
+      }
+    },
+
+    formatAccessTime(timestamp) {
+      if (!timestamp) return "";
+      return new Date(timestamp).toLocaleString();
+    },
+
+    async addRawIp(ipArg) {
       this.rawIpError = "";
       this.rawIpMessage = "";
-      const ip = this.rawIpInput.trim();
+      const ip = (typeof ipArg === "string" ? ipArg : this.rawIpInput).trim();
       if (!ip) {
         this.rawIpError = "请输入 IP 地址";
         return;
@@ -1375,6 +1444,21 @@ export default {
 .raw-ip-address {
   flex: 1;
   font-family: monospace;
+}
+
+.raw-ip-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid whitesmoke;
+}
+
+.raw-ip-section-head > button {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background-color: whitesmoke;
+  font-size: 0.85em;
 }
 
 .raw-ip-form-row {

@@ -1,5 +1,6 @@
 import { notFound, parseBucketPath } from "@/utils/bucket";
-import { isRawIpBlocked } from "@/utils/raw-ip-blacklist";
+import { recordAccess } from "@/utils/raw-ip-access";
+import { isRawIpBlocked, normalizeIp } from "@/utils/raw-ip-blacklist";
 
 const MEDIA_CONTENT_TYPES: Record<string, string> = {
   aac: "audio/aac",
@@ -87,6 +88,15 @@ async function serveFile(context) {
     throw error;
   }
   if (!object) return notFound();
+
+  if (!path.startsWith("_$flaredrive$/")) {
+    const clientIp = normalizeIp(
+      context.request.headers.get("CF-Connecting-IP")
+    );
+    if (clientIp && typeof context.waitUntil === "function") {
+      context.waitUntil(recordAccess(context, clientIp, path));
+    }
+  }
 
   const headers = new Headers();
   object.writeHttpMetadata(headers);
