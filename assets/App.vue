@@ -23,7 +23,7 @@
     <div class="app-bar">
       <input type="search" v-model="search" aria-label="Search" />
       <div class="menu-button">
-        <button class="circle" @click="showMenu = true">
+        <button class="circle" @click="openMenu">
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 448 512"
@@ -500,11 +500,24 @@ export default {
 
     async loadCurrentUser() {
       try {
-        const response = await fetch("/api/users?me");
+        const response = await fetch("/api/users?me", { cache: "no-store" });
         if (!response.ok) return;
         const data = await response.json();
         this.currentUser = data.username;
         this.isAdmin = Boolean(data.admin);
+      } catch (error) {
+        console.error(error);
+      }
+    },
+
+    async openMenu() {
+      this.showMenu = true;
+      if (this.isAdmin) return;
+
+      // 尚未识别为管理员时，用需要认证的请求触发浏览器登录框，登录后立即刷新身份
+      try {
+        const response = await fetch("/api/children/", { cache: "no-store" });
+        if (response.ok) await this.loadCurrentUser();
       } catch (error) {
         console.error(error);
       }

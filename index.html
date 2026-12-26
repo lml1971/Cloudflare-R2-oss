@@ -21,7 +21,7 @@
       const options = {
         moduleCache: { vue: Vue },
         async getFile(url) {
-          const res = await fetch(url);
+          const res = await fetch(url, { cache: "no-cache" });
           if (!res.ok)
             throw Object.assign(new Error(res.statusText + " " + url), { res });
           return {
