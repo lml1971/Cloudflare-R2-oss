@@ -17,6 +17,9 @@ export async function onRequestGet(context: any) {
       path: record.path,
       lastSeen: record.lastSeen,
       count: record.count,
+      country: record.country,
+      region: record.region,
+      city: record.city,
     })),
   });
 }

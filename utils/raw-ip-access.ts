@@ -11,6 +11,10 @@ export interface AccessRecord {
   path: string;
   lastSeen: number;
   count: number;
+  /** Cloudflare 边缘节点提供的地理位置，本地开发或旧记录可能为空 */
+  country: string;
+  region: string;
+  city: string;
 }
 
 function parseRecords(data: unknown): AccessRecord[] {
@@ -31,6 +35,9 @@ function parseRecords(data: unknown): AccessRecord[] {
       lastSeen:
         typeof record.lastSeen === "number" ? record.lastSeen : 0,
       count: typeof record.count === "number" ? record.count : 1,
+      country: typeof record.country === "string" ? record.country : "",
+      region: typeof record.region === "string" ? record.region : "",
+      city: typeof record.city === "string" ? record.city : "",
     });
   }
   return records;
@@ -58,6 +65,11 @@ export async function recordAccess(context: any, ip: string, path: string) {
   const now = Date.now();
   const records = await readAccessRecords(context);
 
+  const cf = context.request.cf;
+  const country = typeof cf?.country === "string" ? cf.country : "";
+  const region = typeof cf?.region === "string" ? cf.region : "";
+  const city = typeof cf?.city === "string" ? cf.city : "";
+
   const existing = records.find(
     (record) => record.ip === ip && record.path === path
   );
@@ -67,8 +79,11 @@ export async function recordAccess(context: any, ip: string, path: string) {
     if (now - existing.lastSeen < THROTTLE_MS) return;
     existing.lastSeen = now;
     existing.count += 1;
+    existing.country = country;
+    existing.region = region;
+    existing.city = city;
   } else {
-    records.push({ ip, path, lastSeen: now, count: 1 });
+    records.push({ ip, path, lastSeen: now, count: 1, country, region, city });
   }
 
   records.sort((a, b) => b.lastSeen - a.lastSeen);

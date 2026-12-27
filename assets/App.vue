@@ -353,6 +353,11 @@
                       v-text="record.ip"
                     ></span>
                     <span
+                      v-if="formatLocation(record)"
+                      class="raw-ip-record-geo"
+                      v-text="formatLocation(record)"
+                    ></span>
+                    <span
                       class="raw-ip-record-meta"
                       v-text="`${formatAccessTime(record.lastSeen)} · ${record.count} 次`"
                     ></span>
@@ -396,7 +401,14 @@
             <ul v-if="rawIpBlacklist.length" class="raw-ip-record-list">
               <li v-for="ip in rawIpBlacklist" :key="ip" class="raw-ip-record">
                 <div class="raw-ip-record-main">
-                  <span class="raw-ip-record-ip" v-text="ip"></span>
+                  <div class="raw-ip-record-head">
+                    <span class="raw-ip-record-ip" v-text="ip"></span>
+                    <span
+                      v-if="locationForIp(ip)"
+                      class="raw-ip-record-geo"
+                      v-text="locationForIp(ip)"
+                    ></span>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -770,6 +782,32 @@ export default {
       return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
         date.getHours()
       )}:${pad(date.getMinutes())}`;
+    },
+
+    formatLocation(record) {
+      if (!record || !record.country) return "";
+      const code = record.country.toUpperCase();
+      if (!/^[A-Z]{2}$/.test(code)) return "";
+
+      let flag = "";
+      let name = code;
+      try {
+        flag = String.fromCodePoint(
+          ...[...code].map((char) => 0x1f1e6 + char.charCodeAt(0) - 65)
+        );
+        name =
+          new Intl.DisplayNames(["zh-CN"], { type: "region" }).of(code) || code;
+      } catch (error) {
+        console.error(error);
+      }
+
+      const parts = [name, record.city || record.region].filter(Boolean);
+      return `${flag} ${parts.join(" · ")}`;
+    },
+
+    locationForIp(ip) {
+      const record = this.rawIpAccess.find((item) => item.ip === ip);
+      return record ? this.formatLocation(record) : "";
     },
 
     async addRawIp(ipArg) {
@@ -1567,8 +1605,16 @@ export default {
 .raw-ip-record-head {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
   gap: 8px;
+}
+
+.raw-ip-record-geo {
+  min-width: 0;
+  color: dimgray;
+  font-size: 0.78em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .raw-ip-record-ip {
@@ -1582,6 +1628,7 @@ export default {
 
 .raw-ip-record-meta {
   flex-shrink: 0;
+  margin-left: auto;
   color: dimgray;
   font-size: 0.74em;
   white-space: nowrap;
